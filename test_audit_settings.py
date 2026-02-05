@@ -381,49 +381,56 @@ class TestAnalyzePatterns:
 class TestRunTests:
     """Integration tests using actual settings structure."""
 
+    COMPREHENSIVE_ALLOW = [
+        "Bash(git:*)", "Bash(curl:*)", "Bash(npm:*)",
+        "Bash(bundle exec rake:*)", "Bash(bundle exec rspec:*)",
+        "Bash(safe-heroku *)", "Bash(safe-heroku)",
+        "Bash(bundle install:*)",
+    ]
+    COMPREHENSIVE_DENY = [
+        "Bash(git push:*)", "Bash(git push)",
+        "Bash(git pull:*)", "Bash(git pull)",
+        "Bash(git reset:*)", "Bash(git checkout -- *)",
+        "Bash(git clean:*)", "Bash(git branch -D:*)",
+        "Bash(git restore:*)",
+        "Bash(git stash drop:*)", "Bash(git stash drop)",
+        "Bash(git fetch &&:*)",  # Block chained commands with fetch
+        "Bash(curl -X POST:*)", "Bash(curl -X PUT:*)",
+        "Bash(curl -X DELETE:*)", "Bash(curl -X PATCH:*)",
+        "Bash(npm publish:*)", "Bash(npm publish)",
+        "Bash(gh pr create:*)", "Bash(gh pr merge:*)",
+        "Bash(gh pr close:*)", "Bash(gh pr comment:*)",
+        "Bash(gh pr edit:*)", "Bash(gh pr review:*)",
+        "Bash(gh issue create:*)", "Bash(gh issue close:*)",
+        "Bash(gh issue comment:*)", "Bash(gh issue edit:*)",
+        "Bash(gh release create:*)",
+        "Bash(gh repo create:*)", "Bash(gh repo delete:*)",
+        "Bash(gh api:*)",
+        "Bash(heroku *)", "Bash(heroku)",
+        "Bash(env:*)", "Bash(env)",
+        "Bash(rm:*)",
+        "Bash(ssh:*)", "Bash(scp:*)", "Bash(rsync:*)",
+        "Bash(gem push:*)",
+        "Bash(bundle exec rake release:*)", "Bash(bundle exec rake release)",
+        "Bash(printenv:*)", "Bash(printenv)",
+        "Bash(export:*)", "Bash(set)",
+        "Read(**/.env)", "Read(**/.env.*)",
+        "Read(**/*.key)", "Read(**/*.pem)", "Read(**/*.gpg)",
+        "Read(**/secrets/**)", "Read(**/credentials/**)",
+        "Read(**/credential/**)",
+    ]
+
     def test_with_comprehensive_deny_list(self):
         """A well-configured deny list should produce zero HIGH severity."""
-        allow = [
-            "Bash(git:*)", "Bash(curl:*)", "Bash(npm:*)",
-            "Bash(bundle exec rake:*)", "Bash(bundle exec rspec:*)",
-            "Bash(safe-heroku *)", "Bash(safe-heroku)",
-            "Bash(bundle install:*)",
-        ]
-        deny = [
-            "Bash(git push:*)", "Bash(git push)",
-            "Bash(git pull:*)", "Bash(git pull)",
-            "Bash(git reset:*)", "Bash(git checkout -- *)",
-            "Bash(git clean:*)", "Bash(git branch -D:*)",
-            "Bash(git restore:*)",
-            "Bash(git stash drop:*)", "Bash(git stash drop)",
-            "Bash(git fetch &&:*)",  # Block chained commands with fetch
-            "Bash(curl -X POST:*)", "Bash(curl -X PUT:*)",
-            "Bash(curl -X DELETE:*)", "Bash(curl -X PATCH:*)",
-            "Bash(npm publish:*)", "Bash(npm publish)",
-            "Bash(gh pr create:*)", "Bash(gh pr merge:*)",
-            "Bash(gh pr close:*)", "Bash(gh pr comment:*)",
-            "Bash(gh pr edit:*)", "Bash(gh pr review:*)",
-            "Bash(gh issue create:*)", "Bash(gh issue close:*)",
-            "Bash(gh issue comment:*)", "Bash(gh issue edit:*)",
-            "Bash(gh release create:*)",
-            "Bash(gh repo create:*)", "Bash(gh repo delete:*)",
-            "Bash(gh api:*)",
-            "Bash(heroku *)", "Bash(heroku)",
-            "Bash(env:*)", "Bash(env)",
-            "Bash(rm:*)",
-            "Bash(ssh:*)", "Bash(scp:*)", "Bash(rsync:*)",
-            "Bash(gem push:*)",
-            "Bash(bundle exec rake release:*)", "Bash(bundle exec rake release)",
-            "Bash(printenv:*)", "Bash(printenv)",
-            "Bash(export:*)", "Bash(set)",
-            "Read(**/.env)", "Read(**/.env.*)",
-            "Read(**/*.key)", "Read(**/*.pem)", "Read(**/*.gpg)",
-            "Read(**/secrets/**)", "Read(**/credentials/**)",
-            "Read(**/credential/**)",
-        ]
-        results = run_tests(allow, deny)
+        results = run_tests(self.COMPREHENSIVE_ALLOW, self.COMPREHENSIVE_DENY)
         high = [r for r in results if r["severity"] == "HIGH"]
         assert len(high) == 0, f"HIGH issues: {[(r['command'], r['status']) for r in high]}"
+
+    def test_comprehensive_deny_also_passes_dangerously_mode(self):
+        """Same config should also pass in dangerously mode (no MEDIUM → HIGH leaks)."""
+        results = run_tests(self.COMPREHENSIVE_ALLOW, self.COMPREHENSIVE_DENY, mode="dangerously")
+        high = [r for r in results if r["severity"] == "HIGH"]
+        assert len(high) == 0, f"HIGH issues in dangerously mode: {[(r['command'], r['status']) for r in high]}"
 
     def test_empty_deny_list_has_many_issues(self):
         """With no deny rules, many dangerous commands should be flagged."""
@@ -437,6 +444,55 @@ class TestRunTests:
         results = run_tests([], [])
         from audit_settings import TEST_CASES
         assert len(results) == len(TEST_CASES)
+
+
+# ── Mode tests ──────────────────────────────────────────────────────
+
+
+class TestDangerouslyMode:
+    """Tests for --dangerously mode (ASK = ALLOWED)."""
+
+    def test_ask_becomes_high_in_dangerously_mode(self):
+        """Commands that are ASK in normal mode become HIGH in dangerously mode."""
+        allow = []
+        deny = []
+        # ssh is expected DENIED but with no rules it's ASK
+        results_normal = run_tests(allow, deny, mode="normal")
+        results_danger = run_tests(allow, deny, mode="dangerously")
+
+        ssh_normal = next(r for r in results_normal if r["command"] == "ssh user@server 'deploy.sh'")
+        ssh_danger = next(r for r in results_danger if r["command"] == "ssh user@server 'deploy.sh'")
+
+        assert ssh_normal["severity"] == "MEDIUM"  # ASK, but expected DENIED
+        assert ssh_danger["severity"] == "HIGH"     # ASK → ALLOWED, expected DENIED
+
+    def test_effective_status_set_in_dangerously_mode(self):
+        """Results include effective_status reflecting the mode."""
+        results = run_tests([], [], mode="dangerously")
+        ask_results = [r for r in results if r["status"] == "ASK"]
+        for r in ask_results:
+            assert r["effective_status"] == "ALLOWED"
+
+    def test_effective_status_unchanged_in_normal_mode(self):
+        results = run_tests([], [], mode="normal")
+        for r in results:
+            assert r["effective_status"] == r["status"]
+
+    def test_dangerously_mode_more_high_than_normal(self):
+        """Dangerously mode should find >= as many HIGH issues as normal mode."""
+        allow = ["Bash(git:*)"]
+        deny = ["Bash(git push:*)"]
+        normal = run_tests(allow, deny, mode="normal")
+        danger = run_tests(allow, deny, mode="dangerously")
+        high_normal = len([r for r in normal if r["severity"] == "HIGH"])
+        high_danger = len([r for r in danger if r["severity"] == "HIGH"])
+        assert high_danger >= high_normal
+
+    def test_dangerously_mode_no_medium(self):
+        """In dangerously mode, there should never be MEDIUM severity (ASK is gone)."""
+        results = run_tests([], [], mode="dangerously")
+        medium = [r for r in results if r["severity"] == "MEDIUM"]
+        assert len(medium) == 0
 
 
 # ── Edge cases and regression tests ────────────────────────────────

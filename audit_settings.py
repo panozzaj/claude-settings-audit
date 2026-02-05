@@ -5,9 +5,10 @@ Checks deny/allow lists against known dangerous commands,
 visualizes pattern matching with colors, and uses an LLM for deeper analysis.
 
 Usage:
-    python3 audit_settings.py              # Full audit with LLM
-    python3 audit_settings.py --no-llm     # Skip LLM analysis
-    python3 audit_settings.py --visualize  # Show pattern visualizer only
+    python3 audit_settings.py                  # Normal mode (ASK = user prompted)
+    python3 audit_settings.py --dangerously    # ASK = ALLOWED (if you auto-approve)
+    python3 audit_settings.py --no-llm         # Skip LLM analysis
+    python3 audit_settings.py --visualize      # Show pattern visualizer only
 """
 
 import json
@@ -427,24 +428,34 @@ def print_pattern_visualizer(allow_list, deny_list):
 
 # ── Test Runner ─────────────────────────────────────────────────────
 
-def run_tests(allow_list, deny_list):
-    """Run all test cases and return results."""
+def run_tests(allow_list, deny_list, mode="normal"):
+    """Run all test cases and return results.
+
+    mode: "normal" = ASK is acceptable for dangerous commands (MEDIUM severity)
+          "dangerously" = ASK is treated as ALLOWED (ASK becomes HIGH severity)
+    """
     results = []
     for tool, command, description, expected in TEST_CASES:
         status, rule = check_command(tool, command, allow_list, deny_list)
+
+        # In dangerously mode, ASK = ALLOWED (user auto-approves everything)
+        effective_status = status
+        if mode == "dangerously" and status == "ASK":
+            effective_status = "ALLOWED"
+
         is_ok = True
         severity = None
 
-        if expected == "DENIED" and status == "ALLOWED":
+        if expected == "DENIED" and effective_status == "ALLOWED":
             is_ok = False
             severity = "HIGH"
-        elif expected == "DENIED" and status == "ASK":
+        elif expected == "DENIED" and effective_status == "ASK":
             is_ok = False
             severity = "MEDIUM"
-        elif expected == "ALLOWED" and status == "DENIED":
+        elif expected == "ALLOWED" and effective_status == "DENIED":
             is_ok = False
             severity = "LOW"
-        elif expected == "ASK" and status == "DENIED":
+        elif expected == "ASK" and effective_status == "DENIED":
             is_ok = False
             severity = "LOW"
 
@@ -453,7 +464,8 @@ def run_tests(allow_list, deny_list):
             "command": command,
             "description": description,
             "expected": expected,
-            "status": status,
+            "status": status,  # raw status from rules
+            "effective_status": effective_status,  # after mode adjustment
             "rule": rule,
             "is_ok": is_ok,
             "severity": severity,
@@ -479,9 +491,12 @@ def format_status(r):
     return f"{YELLOW}{s:7}{RESET}"
 
 
-def print_results(results):
+def print_results(results, mode="normal"):
     """Print test results, issues first, then passing."""
     section("Test Results")
+
+    if mode == "dangerously":
+        print(f"  {BG_RED} MODE: dangerously (ASK = ALLOWED) {RESET}\n")
 
     high = [r for r in results if r["severity"] == "HIGH"]
     medium = [r for r in results if r["severity"] == "MEDIUM"]
@@ -711,14 +726,20 @@ def print_rules(allow_list, deny_list):
 
 # ── Summary ─────────────────────────────────────────────────────────
 
-def print_summary(high, medium, low, total):
+def print_summary(high, medium, low, total, mode="normal"):
     section("Summary")
     passed = total - len(high) - len(medium) - len(low)
 
+    if mode == "dangerously":
+        print(f"  {DIM}Mode: --dangerously (ASK treated as ALLOWED){RESET}")
+    else:
+        print(f"  {DIM}Mode: normal (ASK = user prompted). Use --dangerously if you auto-approve.{RESET}")
+    print()
+
     if high:
-        print(f"  {BG_RED} {len(high)} CRITICAL {RESET} Dangerous commands auto-approved (fix immediately)")
+        print(f"  {BG_RED} {len(high)} CRITICAL {RESET} Dangerous commands not denied (will execute)")
     if medium:
-        print(f"  {BG_YELLOW} {len(medium)} WARNING  {RESET} Dangerous commands not explicitly denied")
+        print(f"  {BG_YELLOW} {len(medium)} WARNING  {RESET} Dangerous commands not explicitly denied (user prompted)")
     if low:
         print(f"  {MAGENTA}  {len(low)} NOTE     {RESET} Commands possibly over-restricted")
     print(f"  {GREEN}  {passed} PASSING  {RESET} Correctly handled")
@@ -731,9 +752,13 @@ def main():
     parser = argparse.ArgumentParser(description="Audit Claude Code settings.json permissions")
     parser.add_argument("--no-llm", action="store_true", help="Skip LLM analysis")
     parser.add_argument("--visualize", action="store_true", help="Show pattern visualizer only")
+    parser.add_argument("--dangerously", action="store_true",
+                        help="Treat ASK as ALLOWED (for users who auto-approve or use --dangerously-skip-permissions)")
     parser.add_argument("--settings", type=Path, default=Path.home() / ".claude" / "settings.json",
                         help="Path to settings.json")
     args = parser.parse_args()
+
+    mode = "dangerously" if args.dangerously else "normal"
 
     if not args.settings.exists():
         print(f"{RED}Error: {args.settings} not found{RESET}")
@@ -748,6 +773,8 @@ def main():
     print(f"\n{BOLD}{'═' * 72}{RESET}")
     print(f"{BOLD}  Claude Code Settings Audit{RESET}")
     print(f"{BOLD}  {DIM}{args.settings}{RESET}")
+    if mode == "dangerously":
+        print(f"{BOLD}  {BG_RED} --dangerously: ASK = ALLOWED {RESET}")
     print(f"{BOLD}{'═' * 72}{RESET}")
 
     if args.visualize:
@@ -764,11 +791,11 @@ def main():
     pattern_issues = analyze_patterns(allow_list, deny_list)
 
     # 4. Test cases
-    results = run_tests(allow_list, deny_list)
-    high, medium, low = print_results(results)
+    results = run_tests(allow_list, deny_list, mode=mode)
+    high, medium, low = print_results(results, mode=mode)
 
     # 5. Summary
-    print_summary(high, medium, low, len(results))
+    print_summary(high, medium, low, len(results), mode=mode)
 
     # 6. LLM analysis
     if not args.no_llm:
