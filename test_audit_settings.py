@@ -388,16 +388,23 @@ class TestRunTests:
         "Bash(bundle install:*)",
     ]
     COMPREHENSIVE_DENY = [
+        # Git
         "Bash(git push:*)", "Bash(git push)",
         "Bash(git pull:*)", "Bash(git pull)",
         "Bash(git reset:*)", "Bash(git checkout -- *)",
         "Bash(git clean:*)", "Bash(git branch -D:*)",
         "Bash(git restore:*)",
         "Bash(git stash drop:*)", "Bash(git stash drop)",
-        "Bash(git fetch &&:*)",  # Block chained commands with fetch
+        "Bash(git fetch &&:*)",
+        # Network mutation
         "Bash(curl -X POST:*)", "Bash(curl -X PUT:*)",
         "Bash(curl -X DELETE:*)", "Bash(curl -X PATCH:*)",
+        "Bash(curl * | bash*)", "Bash(curl * | sh*)",
+        # Package publishing
         "Bash(npm publish:*)", "Bash(npm publish)",
+        "Bash(gem push:*)",
+        "Bash(bundle exec rake release:*)", "Bash(bundle exec rake release)",
+        # GitHub CLI
         "Bash(gh pr create:*)", "Bash(gh pr merge:*)",
         "Bash(gh pr close:*)", "Bash(gh pr comment:*)",
         "Bash(gh pr edit:*)", "Bash(gh pr review:*)",
@@ -406,18 +413,46 @@ class TestRunTests:
         "Bash(gh release create:*)",
         "Bash(gh repo create:*)", "Bash(gh repo delete:*)",
         "Bash(gh api:*)",
+        # Heroku
         "Bash(heroku *)", "Bash(heroku)",
+        # Env/secrets
         "Bash(env:*)", "Bash(env)",
-        "Bash(rm:*)",
-        "Bash(ssh:*)", "Bash(scp:*)", "Bash(rsync:*)",
-        "Bash(gem push:*)",
-        "Bash(bundle exec rake release:*)", "Bash(bundle exec rake release)",
         "Bash(printenv:*)", "Bash(printenv)",
         "Bash(export:*)", "Bash(set)",
+        # Destructive local
+        "Bash(rm:*)",
+        "Bash(kill:*)", "Bash(killall:*)", "Bash(pkill:*)",
+        "Bash(dd:*)", "Bash(mkfs*)",
+        # Privilege escalation
+        "Bash(sudo:*)", "Bash(chown:*)",
+        # Remote access
+        "Bash(ssh:*)", "Bash(scp:*)", "Bash(rsync:*)",
+        "Bash(nc:*)", "Bash(wget * | *)",
+        # Shell escapes
+        "Bash(python -c:*)", "Bash(python3 -c:*)",
+        "Bash(node -e:*)", "Bash(ruby -e:*)", "Bash(perl -e:*)",
+        "Bash(bash -c:*)", "Bash(sh -c:*)", "Bash(eval:*)",
+        # Cloud/deploy
+        "Bash(aws:*)", "Bash(terraform:*)", "Bash(terraform)",
+        "Bash(kubectl:*)",
+        "Bash(docker push:*)",
+        "Bash(vercel deploy:*)", "Bash(vercel deploy)",
+        "Bash(netlify deploy:*)", "Bash(netlify deploy)",
+        "Bash(firebase deploy:*)", "Bash(firebase deploy)",
+        # Database
+        "Bash(psql:*)", "Bash(mysql:*)", "Bash(redis-cli:*)",
+        # Read: env files
         "Read(**/.env)", "Read(**/.env.*)",
+        # Read: crypto/certs
         "Read(**/*.key)", "Read(**/*.pem)", "Read(**/*.gpg)",
+        "Read(**/*.p12)", "Read(**/*.pfx)", "Read(**/*.jks)",
+        # Read: secret dirs
         "Read(**/secrets/**)", "Read(**/credentials/**)",
-        "Read(**/credential/**)",
+        "Read(**/credential/**)", "Read(**/secrets.*)",
+        # Read: credential stores
+        "Read(**/.ssh/**)", "Read(**/.aws/**)",
+        "Read(**/.docker/config.json)", "Read(**/.kube/config)",
+        "Read(**/.netrc)", "Read(**/.git-credentials)",
     ]
 
     def test_with_comprehensive_deny_list(self):
