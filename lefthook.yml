@@ -1,0 +1,10 @@
+pre-commit:
+  commands:
+    trufflehog:
+      run: ~/Documents/dev/trufflehog-helpers/trufflehog-staged
+
+pre-push:
+  commands:
+    trufflehog:
+      run: ~/Documents/dev/trufflehog-helpers/trufflehog-incremental
+
