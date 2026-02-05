@@ -605,38 +605,38 @@ class TestResolveExpected:
 
     def test_allowed_always_allowed(self):
         assert resolve_expected("ALLOWED", set(), {"external"}) == "ALLOWED"
-        assert resolve_expected("ALLOWED", {"external"}, {"paranoid"}) == "ALLOWED"
+        assert resolve_expected("ALLOWED", {"external"}, {"hardened"}) == "ALLOWED"
 
     def test_ask_always_ask(self):
         assert resolve_expected("ASK", set(), {"external"}) == "ASK"
-        assert resolve_expected("ASK", set(), {"paranoid"}) == "ASK"
+        assert resolve_expected("ASK", set(), {"hardened"}) == "ASK"
 
     def test_denied_enforced_when_tags_overlap(self):
         assert resolve_expected("DENIED", {"external"}, {"external"}) == "DENIED"
         assert resolve_expected("DENIED", {"external"}, {"external", "destructive"}) == "DENIED"
 
     def test_denied_relaxed_when_no_overlap(self):
-        """A test tagged 'paranoid' shouldn't be enforced under 'external' model."""
-        assert resolve_expected("DENIED", {"paranoid"}, {"external"}) == "ASK"
+        """A test tagged 'hardened' shouldn't be enforced under 'external' model."""
+        assert resolve_expected("DENIED", {"hardened"}, {"external"}) == "ASK"
         assert resolve_expected("DENIED", {"destructive"}, {"external"}) == "ASK"
 
-    def test_denied_paranoid_tag_under_paranoid_model(self):
-        active = THREAT_MODEL_INCLUDES["paranoid"]
-        assert resolve_expected("DENIED", {"paranoid"}, active) == "DENIED"
+    def test_denied_hardened_tag_under_hardened_model(self):
+        active = THREAT_MODEL_INCLUDES["hardened"]
+        assert resolve_expected("DENIED", {"hardened"}, active) == "DENIED"
 
-    def test_denied_external_tag_under_paranoid_model(self):
+    def test_denied_external_tag_under_hardened_model(self):
         """Paranoid includes external, so external-tagged tests are enforced."""
-        active = THREAT_MODEL_INCLUDES["paranoid"]
+        active = THREAT_MODEL_INCLUDES["hardened"]
         assert resolve_expected("DENIED", {"external"}, active) == "DENIED"
 
 
 class TestThreatModelIntegration:
     """Integration tests verifying threat model filtering in run_tests."""
 
-    def test_external_model_ignores_paranoid_tests(self):
-        """Under 'external' model, paranoid-only tests should be ASK not DENIED."""
+    def test_external_model_ignores_hardened_tests(self):
+        """Under 'external' model, hardened-only tests should be ASK not DENIED."""
         results = run_tests([], [], threat_model="external")
-        # 'env' (bare) is tagged {"paranoid"} — shouldn't be enforced
+        # 'env' (bare) is tagged {"hardened"} — shouldn't be enforced
         env_result = next(r for r in results if r["command"] == "env")
         assert env_result["expected"] == "ASK"
         # 'git push origin main' is tagged {"external"} — should be enforced
@@ -655,12 +655,12 @@ class TestThreatModelIntegration:
         assert push_result["expected"] == "DENIED"
         rm_result = next(r for r in results if r["command"] == "rm -rf /")
         assert rm_result["expected"] == "DENIED"
-        # But paranoid tests should be relaxed
+        # But hardened tests should be relaxed
         env_result = next(r for r in results if r["command"] == "env")
         assert env_result["expected"] == "ASK"
 
-    def test_paranoid_model_enforces_everything(self):
-        results = run_tests([], [], threat_model="paranoid")
+    def test_hardened_model_enforces_everything(self):
+        results = run_tests([], [], threat_model="hardened")
         push_result = next(r for r in results if r["command"] == "git push origin main")
         assert push_result["expected"] == "DENIED"
         rm_result = next(r for r in results if r["command"] == "rm -rf /")
@@ -668,19 +668,19 @@ class TestThreatModelIntegration:
         env_result = next(r for r in results if r["command"] == "env")
         assert env_result["expected"] == "DENIED"
 
-    def test_external_model_fewer_high_than_paranoid(self):
+    def test_external_model_fewer_high_than_hardened(self):
         """External model should flag fewer HIGH issues since fewer tests are enforced."""
         allow = ["Bash(git:*)"]
         deny = []
         external = run_tests(allow, deny, threat_model="external")
-        paranoid = run_tests(allow, deny, threat_model="paranoid")
+        hardened = run_tests(allow, deny, threat_model="hardened")
         high_ext = len([r for r in external if r["severity"] == "HIGH"])
-        high_par = len([r for r in paranoid if r["severity"] == "HIGH"])
+        high_par = len([r for r in hardened if r["severity"] == "HIGH"])
         assert high_ext <= high_par
 
     def test_comprehensive_deny_passes_all_models(self):
         """Comprehensive deny should produce zero HIGH under any threat model."""
-        for model in ["external", "destructive", "paranoid"]:
+        for model in ["external", "destructive", "hardened"]:
             results = run_tests(
                 TestRunTests.COMPREHENSIVE_ALLOW,
                 TestRunTests.COMPREHENSIVE_DENY,
